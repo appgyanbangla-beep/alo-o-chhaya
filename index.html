@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>আলো ও ছায়া (Alo O Chhaya)</title>
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --panel: #131a2a;
+      --cell: #182235;
+      --border: #2a3752;
+      --text: #e8eefc;
+      --muted: #93a4c6;
+      --accent: #38bdf8;
+      --win: #22c55e;
+    }
+    * { box-sizing: border-box; user-select: none; }
+    body {
+      margin: 0;
+      font-family: 'Segoe UI', 'Noto Sans Bengali', sans-serif;
+      background: radial-gradient(circle at top, #162038, var(--bg));
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      padding: 16px;
+    }
+    h1 {
+      margin: 4px 0;
+      font-size: 1.8rem;
+      letter-spacing: 1px;
+      text-shadow: 0 0 18px rgba(56,189,248,0.45);
+    }
+    .subtitle { color: var(--muted); font-size: 0.92rem; margin-bottom: 12px; }
+    .hud {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: center;
+      background: var(--panel);
+      padding: 10px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      margin-bottom: 12px;
+    }
+    button {
+      background: #22304d;
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 7px 14px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 0.9rem;
+      transition: 0.15s;
+    }
+    button:hover { background: #2f436b; border-color: var(--accent); }
+    button.primary { background: var(--accent); color: #06101d; font-weight: 700; border: none; }
+    button.primary:hover { filter: brightness(1.1); }
+    .board-wrap {
+      position: relative;
+      background: var(--panel);
+      padding: 10px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      box-shadow: 0 12px 35px rgba(0,0,0,0.45);
+    }
+    canvas { display: block; border-radius: 8px; cursor: pointer; background: #0e1525; }
+    .legend {
+      display: flex;
+      gap: 14px;
+      flex-wrap: wrap;
+      justify-content: center;
+      margin-top: 12px;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    .status { margin-top: 10px; font-weight: 700; min-height: 24px; color: var(--win); }
+  </style>
+</head>
+<body>
+  <h1>আলো ও ছায়া</h1>
+  <div class="subtitle">আয়না, ফিল্টার, স্প্লিটার ও ব্লকার ব্যবহার করে আলোকরশ্মিকে সঠিক লক্ষ্যে পৌঁছে দিন</div>
+
+  <div class="hud">
+    <span id="levelLabel">লেভেল ১ / ৫</span>
+    <span id="movesLabel">চাল: ০</span>
+    <button id="prevBtn">আগের</button>
+    <button id="resetBtn">রিসেট</button>
+    <button id="nextBtn" class="primary">পরের লেভেল</button>
+  </div>
+
+  <div class="board-wrap">
+    <canvas id="game" width="490" height="490"></canvas>
+  </div>
+
+  <div class="status" id="statusMsg"></div>
+
+  <div class="legend">
+    <span>🔄 আয়না (ক্লিক করে ঘোরান)</span>
+    <span>╆ স্প্লিটার (রশ্মি ২ ভাগে ভাগ করে)</span>
+    <span>▮ ফিল্টার (শুধু নির্দিষ্ট রঙ যেতে দেয়)</span>
+    <span>█ ব্লকার (আলো থামায়)</span>
+    <span>◆ লক্ষ্য (সঠিক রঙে আলোকিত করুন)</span>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const levelLabel = document.getElementById('levelLabel');
+    const movesLabel = document.getElementById('movesLabel');
+    const statusMsg = document.getElementById('statusMsg');
+
+    const GRID = 7;
+    const CELL = canvas.width / GRID;
+
+    // Directions: 0=Up, 1=Right, 2=Down, 3=Left
+    const DX = [0, 1, 0, -1];
+    const DY = [-1, 0, 1, 0];
+
+    // Bitmask colors: R=1, G=2, B=4
+    const COLOR_HEX = {
+      0: '#000000',
+      1: '#ff4d6d', // Red
+      2: '#38f998', // Green
+      3: '#ffe066', // Yellow (R+G)
+      4: '#4cc9f0', // Blue
+      5: '#e07aff', // Magenta (R+B)
+      6: '#48bfe3', // Cyan (G+B)
+      7: '#f8fafc', // White (R+G+B)
+    };
+
+    // 5 handcrafted levels
+    const LEVELS = [
+      {
+        name: 'প্রথম প্রতিফলন',
+        items: [
+          { x: 0, y: 3, type: 'emitter', dir: 1, color: 7, fixed: true },
+          { x: 3, y: 3, type: 'mirror', angle: 0 }, // 0 = '/', 1 = '\'
+          { x: 3, y: 0, type: 'target', color: 7, fixed: true },
+          { x: 5, y: 3, type: 'blocker', fixed: true },
+        ]
+      },
+      {
+        name: 'ছায়ার দেয়াল',
+        items: [
+          { x: 0, y: 1, type: 'emitter', dir: 1, color: 7, fixed: true },
+          { x: 2, y: 1, type: 'blocker', fixed: true },
+          { x: 1, y: 1, type: 'mirror', angle: 0 },
+          { x: 1, y: 5, type: 'mirror', angle: 0 },
+          { x: 5, y: 5, type: 'mirror', angle: 1 },
+          { x: 5, y: 2, type: 'target', color: 7, fixed: true },
+        ]
+      },
+      {
+        name: 'রশ্মি বিভাজন',
+        items: [
+          { x: 0, y: 3, type: 'emitter', dir: 1, color: 7, fixed: true },
+          { x: 3, y: 3, type: 'splitter', dir: 0 }, // splits incoming beam perpendicular
+          { x: 3, y: 0, type: 'target', color: 7, fixed: true },
+          { x: 3, y: 6, type: 'target', color: 7, fixed: true },
+          { x: 5, y: 3, type: 'blocker', fixed: true },
+        ]
+      },
+      {
+        name: 'রঙের ফিল্টার',
+        items: [
+          { x: 0, y: 3, type: 'emitter', dir: 1, color: 7, fixed: true },
+          { x: 2, y: 3, type: 'splitter', dir: 0 },
+          { x: 2, y: 1, type: 'filter', color: 1, fixed: true }, // Red filter
+          { x: 2, y: 0, type: 'target', color: 1, fixed: true },
+          { x: 2, y: 5, type: 'filter', color: 4, fixed: true }, // Blue filter
+          { x: 2, y: 6, type: 'target', color: 4, fixed: true },
+        ]
+      },
+      {
+        name: 'আলো ও ছায়ার ধাঁধা',
+        items: [
+          { x: 0, y: 2, type: 'emitter', dir: 1, color: 7, fixed: true },
+          { x: 2, y: 2, type: 'splitter', dir: 1 },
+          { x: 2, y: 0, type: 'filter', color: 1, fixed: true },
+          { x: 4, y: 0, type: 'mirror', angle: 0 },
+          { x: 4, y: 2, type: 'blocker', fixed: true },
+          { x: 2, y: 5, type: 'filter', color: 2, fixed: true },
+          { x: 5, y: 5, type: 'mirror', angle: 0 },
+          { x: 6, y: 0, type: 'target', color: 1, fixed: true },
+          { x: 5, y: 2, type: 'target', color: 2, fixed: true },
+        ]
+      }
+    ];
+
+    let levelIdx = 0;
+    let moves = 0;
+    let items = [];
+    let beams = [];
+    let targetLit = {};
+
+    function toBn(num) {
+      return String(num).replace(/\d/g, d => '০১২৩৪৫৬৭৮৯'[d]);
+    }
+
+    function loadLevel(idx) {
+      levelIdx = (idx + LEVELS.length) % LEVELS.length;
+      items = JSON.parse(JSON.stringify(LEVELS[levelIdx].items));
+      moves = 0;
+      statusMsg.textContent = '';
+      levelLabel.textContent = `লেভেল ${toBn(levelIdx + 1)} / ${toBn(LEVELS.length)} — ${LEVELS[levelIdx].name}`;
+      movesLabel.textContent = `চাল: ${toBn(moves)}`;
+      traceAndRender();
+    }
+
+    function getItem(x, y) {
+      return items.find(i => i.x === x && i.y === y);
+    }
+
+    function reflect(dir, angle) {
+      // angle 0 = '/' (Up<->Right, Down<->Left)
+      // angle 1 = '\' (Up<->Left, Down<->Right)
+      if (angle === 0) return [1, 0, 3, 2][dir];
+      return [3, 2, 1, 0][dir];
+    }
+
+    function traceLight() {
+      beams = [];
+      targetLit = {};
+      const queue = [];
+      const visited = new Set();
+
+      for (const it of items) {
+        if (it.type === 'emitter') {
+          queue.push({ x: it.x, y: it.y, dir: it.dir, color: it.color });
+        }
+      }
+
+      while (queue.length > 0) {
+        const ray = queue.shift();
+        const stateKey = `${ray.x},${ray.y},${ray.dir},${ray.color}`;
+
+        if (visited.has(stateKey) || ray.color === 0) continue;
+        visited.add(stateKey);
+
+        const nx = ray.x + DX[ray.dir];
+        const ny = ray.y + DY[ray.dir];
+        const x1 = ray.x * CELL + CELL / 2;
+        const y1 = ray.y * CELL + CELL / 2;
+
+        if (nx < 0 || nx >= GRID || ny < 0 || ny >= GRID) {
+          beams.push({
+            x1, y1,
+            x2: x1 + DX[ray.dir] * (CELL / 2),
+            y2: y1 + DY[ray.dir] * (CELL / 2),
+            color: ray.color
+          });
+          continue;
+        }
+
+        const x2 = nx * CELL + CELL / 2;
+        const y2 = ny * CELL + CELL / 2;
+        beams.push({ x1, y1, x2, y2, color: ray.color });
+
+        const hit = getItem(nx, ny);
+        if (!hit) {
+          queue.push({ x: nx, y: ny, dir: ray.dir, color: ray.color });
+          continue;
+        }
+
+        if (hit.type === 'blocker' || hit.type === 'emitter') {
+          continue;
+        } else if (hit.type === 'mirror') {
+          const nd = reflect(ray.dir, hit.angle);
+          queue.push({ x: nx, y: ny, dir: nd, color: ray.color });
+        } else if (hit.type === 'filter') {
+          const passed = ray.color & hit.color;
+          if (passed > 0) queue.push({ x: nx, y: ny, dir: ray.dir, color: passed });
+        } else if (hit.type === 'splitter') {
+          const d1 = (ray.dir + 1) % 4;
+          const d2 = (ray.dir + 3) % 4;
+          queue.push({ x: nx, y: ny, dir: d1, color: ray.color });
+          queue.push({ x: nx, y: ny, dir: d2, color: ray.color });
+        } else if (hit.type === 'target') {
+          const key = `${nx},${ny}`;
+          targetLit[key] = (targetLit[key] || 0) | ray.color;
+        }
+      }
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Grid lines
+      ctx.strokeStyle = '#1f2b44';
+      ctx.lineWidth = 1;
+      for (let i = 0; i <= GRID; i++) {
+        ctx.beginPath(); ctx.moveTo(i * CELL, 0); ctx.lineTo(i * CELL, canvas.height); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, i * CELL); ctx.lineTo(canvas.width, i * CELL); ctx.stroke();
+      }
+
+      // Light beams
+      for (const b of beams) {
+        ctx.save();
+        ctx.strokeStyle = COLOR_HEX[b.color] || '#fff';
+        ctx.lineWidth = 6;
+        ctx.lineCap = 'round';
+        ctx.shadowColor = COLOR_HEX[b.color] || '#fff';
+        ctx.shadowBlur = 14;
+        ctx.beginPath();
+        ctx.moveTo(b.x1, b.y1);
+        ctx.lineTo(b.x2, b.y2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Items
+      for (const it of items) {
+        const cx = it.x * CELL + CELL / 2;
+        const cy = it.y * CELL + CELL / 2;
+        ctx.save();
+        ctx.translate(cx, cy);
+
+        if (it.type === 'emitter') {
+          ctx.rotate(it.dir * Math.PI / 2);
+          ctx.fillStyle = '#334155'; ctx.fillRect(-16, -16, 32, 32);
+          ctx.fillStyle = COLOR_HEX[it.color];
+          ctx.beginPath(); ctx.moveTo(0, -18); ctx.lineTo(10, 4); ctx.lineTo(-10, 4); ctx.closePath(); ctx.fill();
+        } else if (it.type === 'blocker') {
+          ctx.fillStyle = '#090d16'; ctx.strokeStyle = '#475569'; ctx.lineWidth = 2;
+          ctx.fillRect(-24, -24, 48, 48); ctx.strokeRect(-24, -24, 48, 48);
+        } else if (it.type === 'mirror') {
+          ctx.strokeStyle = '#93c5fd'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+          ctx.beginPath();
+          if (it.angle === 0) { ctx.moveTo(-18, 18); ctx.lineTo(18, -18); }
+          else { ctx.moveTo(-18, -18); ctx.lineTo(18, 18); }
+          ctx.stroke();
+        } else if (it.type === 'filter') {
+          ctx.fillStyle = COLOR_HEX[it.color];
+          ctx.globalAlpha = 0.7; ctx.fillRect(-22, -7, 44, 14);
+          ctx.globalAlpha = 1; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.strokeRect(-22, -7, 44, 14);
+        } else if (it.type === 'splitter') {
+          ctx.strokeStyle = '#fcd34d'; ctx.lineWidth = 4;
+          ctx.beginPath(); ctx.arc(0, 0, 14, 0, Math.PI * 2); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(-10, 0); ctx.lineTo(10, 0); ctx.moveTo(0, -10); ctx.lineTo(0, 10); ctx.stroke();
+        } else if (it.type === 'target') {
+          const litColor = targetLit[`${it.x},${it.y}`] || 0;
+          const isWin = (litColor & it.color) === it.color;
+          ctx.fillStyle = isWin ? COLOR_HEX[it.color] : '#1e293b';
+          ctx.strokeStyle = COLOR_HEX[it.color];
+          ctx.lineWidth = 4;
+          if (isWin) { ctx.shadowColor = COLOR_HEX[it.color]; ctx.shadowBlur = 18; }
+          ctx.beginPath();
+          ctx.moveTo(0, -18); ctx.lineTo(18, 0); ctx.lineTo(0, 18); ctx.lineTo(-18, 0); ctx.closePath();
+          ctx.fill(); ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
+    function checkWin() {
+      const targets = items.filter(i => i.type === 'target');
+      const won = targets.every(t => (targetLit[`${t.x},${t.y}`] || 0) === t.color);
+      if (won) {
+        statusMsg.textContent = 'অভিনন্দন! সব লক্ষ্য সঠিক রঙে আলোকিত হয়েছে! ✨';
+      } else {
+        statusMsg.textContent = '';
+      }
+    }
+
+    function traceAndRender() {
+      traceLight();
+      draw();
+      checkWin();
+    }
+
+    canvas.addEventListener('click', (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const x = Math.floor((e.clientX - rect.left) / CELL);
+      const y = Math.floor((e.clientY - rect.top) / CELL);
+      const it = getItem(x, y);
+
+      if (!it || it.fixed) return;
+
+      if (it.type === 'mirror') {
+        it.angle = 1 - it.angle;
+        moves++;
+      } else if (it.type === 'splitter') {
+        it.dir = (it.dir + 1) % 4;
+        moves++;
+      }
+
+      movesLabel.textContent = `চাল: ${toBn(moves)}`;
+      traceAndRender();
+    });
+
+    document.getElementById('resetBtn').onclick = () => loadLevel(levelIdx);
+    document.getElementById('prevBtn').onclick = () => loadLevel(levelIdx - 1);
+    document.getElementById('nextBtn').onclick = () => loadLevel(levelIdx + 1);
+
+    loadLevel(0);
+  </script>
+</body>
+</html>
