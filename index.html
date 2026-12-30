@@ -133,14 +133,18 @@
     };
 
     // 5 handcrafted levels
-    const LEVELS = [
-      {
+    const LEVELS = [      {
         name: 'প্রথম প্রতিফলন',
         items: [
           { x: 0, y: 3, type: 'emitter', dir: 1, color: 7, fixed: true },
-          { x: 3, y: 3, type: 'mirror', angle: 0 }, // 0 = '/', 1 = '\'
-          { x: 3, y: 0, type: 'target', color: 7, fixed: true },
-          { x: 5, y: 3, type: 'blocker', fixed: true },
+          { x: 3, y: 3, type: 'mirror', angle: 1 }, // শুরুতে ভুল কোণে থাকবে ('\')
+          { x: 3, y: 5, type: 'mirror', angle: 0 }, // আরেকটি আয়না ঘুরিয়ে নিতে হবে
+          { x: 5, y: 5, type: 'mirror', angle: 1 }, // লক্ষ্য পর্যন্ত আলো পাঠাবে
+          { x: 5, y: 1, type: 'target', color: 7, fixed: true },
+          { x: 4, y: 3, type: 'blocker', fixed: true },
+        ]
+      },
+
         ]
       },
       {
